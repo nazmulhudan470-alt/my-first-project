@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ASCII video maker</title>
+<style>
+body{margin:0;padding:16px;background:#000;color:#eee;font-family:system-ui,sans-serif;text-align:center}
+canvas{width:100%;max-width:900px;height:auto;background:#000;margin-top:12px}
+.row{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;align-items:center;margin:10px 0}
+button,.file{background:#222;color:#fff;border:1px solid #555;border-radius:8px;padding:10px 14px;font-size:15px}
+button:disabled{opacity:.4}
+video{display:none}
+</style>
+</head>
+<body>
+<h2>ASCII Video Maker</h2>
+<div class="row"><label class="file">ভিডিও বেছে নিন <input id="file" type="file" accept="video/*"></label></div>
+<div class="row">
+  <label>রঙ <select id="mode"><option value="white">সাদা</option><option value="color">আসল রঙ</option></select></label>
+  <label>Detail <input id="cols" type="range" min="60" max="200" value="120"></label>
+</div>
+<div class="row">
+  <button id="play" disabled>▶ চালান / থামান</button>
+  <button id="rec" disabled>● Record করে download</button>
+</div>
+<div id="msg" role="status"></div>
+<canvas id="out" width="960" height="540"></canvas>
+<video id="video" playsinline muted loop></video>
+<script>
+const $ = id => document.getElementById(id);
+const video = $('video'), out = $('out'), ctx = out.getContext('2d');
+const small = document.createElement('canvas'), sctx = small.getContext('2d', {willReadFrequently: true});
+const CHARS = ' .:-=+*#%@';
+let recorder = null, url = null;
+
+function draw() {
+  if (!video.videoWidth) return;
+  const cols = +$('cols').value;
+  const cw = out.width / cols, ch = cw * 1.6;
+  const rows = Math.max(1, Math.floor(out.height / ch));
+  small.width = cols; small.height = rows;
+  sctx.drawImage(video, 0, 0, cols, rows);
+  const px = sctx.getImageData(0, 0, cols, rows).data;
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, out.width, out.height);
+  ctx.font = 'bold ' + ch + 'px monospace';
+  ctx.textBaseline = 'top';
+  const color = $('mode').value === 'color';
+  ctx.fillStyle = '#fff';
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      const i = (y * cols + x) * 4;
+      const r = px[i], g = px[i + 1], b = px[i + 2];
+      const light = 0.299 * r + 0.587 * g + 0.114 * b;
+      const c = CHARS[Math.round(light / 255 * (CHARS.length - 1))];
+      if (c === ' ') continue;
+      if (color) ctx.fillStyle = `rgb(${r},${g},${b})`;
+      ctx.fillText(c, x * cw, y * ch);
+    }
+  }
+}
+(function loop() { draw(); requestAnimationFrame(loop); })();
+
+$('file').onchange = e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  if (recorder) recorder.stop();
+  if (url) URL.revokeObjectURL(url);
+  url = URL.createObjectURL(f);
+  $('msg').textContent = '';
+  video.src = url;
+  video.play().catch(() => {});
+};
+video.onloadedmetadata = () => {
+  out.width = 960;
+  out.height = Math.round(960 * video.videoHeight / video.videoWidth);
+  $('play').disabled = $('rec').disabled = false;
+};
+video.onerror = () => { $('msg').textContent = 'এই ভিডিও browser চালাতে পারছে না। MP4 (H.264) দিয়ে চেষ্টা করুন।'; };
+$('play').onclick = () => video.paused ? video.play() : video.pause();
+
+$('rec').onclick = async () => {
+  if (recorder) return;
+  if (!window.MediaRecorder || !out.captureStream) {
+    $('msg').textContent = 'এই browser record করতে পারে না। Phone-এর screen recorder ব্যবহার করুন।';
+    return;
+  }
+  video.loop = false;
+  video.currentTime = 0;
+  await video.play();
+  const chunks = [];
+  recorder = new MediaRecorder(out.captureStream(30));
+  recorder.ondataavailable = e => chunks.push(e.data);
+  recorder.onstop = () => {
+    const type = recorder.mimeType;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(chunks, {type}));
+    a.download = 'ascii-video.' + (type.includes('mp4') ? 'mp4' : 'webm');
+    a.click();
+    recorder = null;
+    video.loop = true;
+    $('rec').disabled = false;
+    $('msg').textContent = 'Download হয়েছে।';
+    video.play();
+  };
+  recorder.start();
+  $('rec').disabled = true;
+  $('msg').textContent = 'Record হচ্ছে... ভিডিও শেষ হওয়া পর্যন্ত এই page খোলা রাখুন।';
+};
+video.onended = () => { if (recorder) recorder.stop(); };
+</script>
+</body>
+</html>
